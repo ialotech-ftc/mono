@@ -5,6 +5,8 @@ import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.PwmControl;
+import com.qualcomm.robotcore.hardware.ServoImplEx;
 import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
 
 /**
@@ -13,9 +15,13 @@ import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
  *
  * Numele de pe conroller
  * CH_motor_<nume> si EH_motor_<nume>
+ * CH_servo_<nume>
  *
  * Control Hub:   0 - gooooooooooooooool    1 - frontright (enc)  2 - backright (enc)  3 - outtake (enc)
  * Expansion Hub: 0 - storage  1 - backleft (enc)    2 - frontleft (enc)  3 - intake
+ *
+ * Servo-uri:
+ *
  */
 @TeleOp(name = "Safe Drive Test")
 public class Teleop extends LinearOpMode {
@@ -35,6 +41,19 @@ public class Teleop extends LinearOpMode {
     private static final double STORAGE_POWER = 0.6;
     private static final double OUTTAKE_BUTTON_POWER = 0.3;
     private static final double OUTTAKE_TRIGGER_POWER = -0.7;
+
+    // 500-2500us = 300 degrees, 0 = center.
+    private static final String SERVO_NAME = "CH_servo_floare";
+    private static final double SERVO_RANGE_DEG = 300.0;
+    private static final double SERVO_HOME_DEG = 0.0;
+    private static final double SERVO_TURN_DEG = -90.0;
+    // Wiggle is centered on the turned position. Set the center to 0 to wiggle around home instead.
+    private static final double WIGGLE_CENTER_DEG = SERVO_TURN_DEG;
+    private static final double WIGGLE_DEG = 20.0;
+    // The servo reports no position, so allow a fixed time for the 90 degree turn.
+    private static final double SERVO_TURN_SEC = 0.7;
+    private static final double WIGGLE_SEC = 5.0;
+    private static final double WIGGLE_STEP_SEC = 0.25;
 
     @Override
     public void runOpMode() {
@@ -68,6 +87,10 @@ public class Teleop extends LinearOpMode {
         frontRight.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         backLeft.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         backRight.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+
+        ServoImplEx servo = hardwareMap.get(ServoImplEx.class, SERVO_NAME);
+        servo.setPwmRange(new PwmControl.PwmRange(500, 2500));
+        ServoRoutine servoRoutine = new ServoRoutine(servo);
 
         CurrentLimiter driveLimiter = new CurrentLimiter(DRIVE_LIMIT_AMPS);
         CurrentLimiter intakeLimiter = new CurrentLimiter(MECHANISM_LIMIT_AMPS);
@@ -115,6 +138,8 @@ public class Teleop extends LinearOpMode {
                 storage.setPower(storagePower * storageLimiter.update("Storage", storage));
                 outtake.setPower(outtakePower * outtakeLimiter.update("Outtake", outtake));
 
+                servoRoutine.update(gamepad1.circle);
+
                 telemetry.addData("Drive ticks/s", "FL %.0f  FR %.0f  BL %.0f  BR %.0f",
                         frontLeft.getVelocity(), frontRight.getVelocity(),
                         backLeft.getVelocity(), backRight.getVelocity());
@@ -144,6 +169,40 @@ public class Teleop extends LinearOpMode {
         }
         throw new IllegalStateException("REPARA NAH ROBOTU: \"" + name + "\" TREBUIE SA FIE PE "
                 + (onControlHub ? "Control Hub" : "Expansion Hub") + " CU PORTU LA MOTOR " + port);
+    }
+
+    /** Button pentru floareeee. */
+    private static class ServoRoutine {
+        private final ServoImplEx servo;
+        private boolean running = false;
+        private boolean wasPressed = false;
+        private long startTime;
+
+        ServoRoutine(ServoImplEx servo) {
+            this.servo = servo;
+        }
+
+        void update(boolean pressed) {
+            if (pressed && !wasPressed && !running) {
+                running = true;
+                startTime = System.nanoTime();
+            }
+            wasPressed = pressed;
+
+            double target = SERVO_HOME_DEG;
+            if (running) {
+                double wiggleTime = (System.nanoTime() - startTime) / 1e9 - SERVO_TURN_SEC;
+                if (wiggleTime < 0) {
+                    target = SERVO_TURN_DEG;
+                } else if (wiggleTime < WIGGLE_SEC) {
+                    boolean right = (int) (wiggleTime / WIGGLE_STEP_SEC) % 2 == 0;
+                    target = WIGGLE_CENTER_DEG + (right ? WIGGLE_DEG : -WIGGLE_DEG);
+                } else {
+                    running = false;
+                }
+            }
+            servo.setPosition(0.5 + target / SERVO_RANGE_DEG);
+        }
     }
 
     /** Scales power down while motors draw too much current and back up once they recover. */
