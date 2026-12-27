@@ -26,30 +26,31 @@ import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
 @TeleOp(name = "Safe Drive Test")
 public class Teleop extends LinearOpMode {
     // Initial bench-test settings. Verify against your motor and hub.
-    private static final double MAX_POWER = 0.70;
+    private static final double MAX_POWER = 0.80;
     private static final double DEADZONE = 0.0;
     private static final double TRIGGER_DEADZONE = 0.05;
 
     // SeCURity type shiiiiiiiit. Ne folosim de encodere sa ne asiguram ca nu tidimtidim brainenginekaput
     private static final double DRIVE_LIMIT_AMPS = 5.0;
-    private static final double MECHANISM_LIMIT_AMPS = 3.0;
-    private static final double MIN_POWER_SCALE = 0.2;
+    private static final double MECHANISM_LIMIT_AMPS = 3.5;
+    private static final double MIN_POWER_SCALE = 0.1;
     private static final double RECOVERY_PER_SEC = 2.0;
 
     // LE DIRECTION! Astea nu trebuiesc atinse doar in cazuri extreme. (Cand dima e prost si schimba motoarele cu locu)
-    private static final double INTAKE_POWER = -0.6;
+    private static final double INTAKE_POWER = -0.8;
     private static final double STORAGE_POWER = 0.6;
     private static final double OUTTAKE_BUTTON_POWER = 0.3;
-    private static final double OUTTAKE_TRIGGER_POWER = -0.7;
+    private static final double OUTTAKE_TRIGGER_POWER = -0.75;
 
     // 500-2500us = 300 degrees, 0 = center.
-    private static final String SERVO_NAME = "CH_servo_floare";
+    private static final String SERVO_NAME = "EH_servo_floare";
     private static final double SERVO_RANGE_DEG = 300.0;
-    private static final double SERVO_HOME_DEG = 0.0;
-    private static final double SERVO_TURN_DEG = -90.0;
-    // Wiggle is centered on the turned position. Set the center to 0 to wiggle around home instead.
+    // Where the servo rests before the routine. It cannot report its position, so this is set by hand.
+    private static final double SERVO_HOME_DEG = -95.0;
+    private static final double SERVO_TURN_DEG = SERVO_HOME_DEG + 90.0;
+    // Wiggle is centered on the turned position. Set the center to SERVO_HOME_DEG to wiggle around home instead.
     private static final double WIGGLE_CENTER_DEG = SERVO_TURN_DEG;
-    private static final double WIGGLE_DEG = 20.0;
+    private static final double WIGGLE_DEG = 70.0;
     // The servo reports no position, so allow a fixed time for the 90 degree turn.
     private static final double SERVO_TURN_SEC = 0.7;
     private static final double WIGGLE_SEC = 5.0;
@@ -96,6 +97,8 @@ public class Teleop extends LinearOpMode {
         CurrentLimiter intakeLimiter = new CurrentLimiter(MECHANISM_LIMIT_AMPS);
         CurrentLimiter storageLimiter = new CurrentLimiter(MECHANISM_LIMIT_AMPS);
         CurrentLimiter outtakeLimiter = new CurrentLimiter(MECHANISM_LIMIT_AMPS);
+        boolean mechanismsOn = false;
+        boolean squareWasPressed = false;
         waitForStart();
 
         try {
@@ -123,11 +126,18 @@ public class Teleop extends LinearOpMode {
                 double intakePower = 0;
                 double storagePower = 0;
                 double outtakePower = 0;
-                if (gamepad1.a) {
+                // Square toggles the mechanisms, cross runs them while held.
+                boolean squarePressed = gamepad1.square;
+                if (squarePressed && !squareWasPressed) mechanismsOn = !mechanismsOn;
+                squareWasPressed = squarePressed;
+                // L2 switches the toggle off. It stays off until square is pressed again.
+                if (gamepad1.left_trigger > TRIGGER_DEADZONE) mechanismsOn = false;
+                if (mechanismsOn || gamepad1.a) {
                     intakePower = INTAKE_POWER;
                     storagePower = STORAGE_POWER;
                     outtakePower = OUTTAKE_BUTTON_POWER;
                 }
+                // L2 overrides the outtake while held, even when cross is held.
                 if (gamepad1.left_trigger > TRIGGER_DEADZONE) {
                     outtakePower = gamepad1.left_trigger * OUTTAKE_TRIGGER_POWER;
                 }
@@ -140,6 +150,7 @@ public class Teleop extends LinearOpMode {
 
                 servoRoutine.update(gamepad1.circle);
 
+                telemetry.addData("Square toggle", mechanismsOn ? "ON" : "OFF");
                 telemetry.addData("Drive ticks/s", "FL %.0f  FR %.0f  BL %.0f  BR %.0f",
                         frontLeft.getVelocity(), frontRight.getVelocity(),
                         backLeft.getVelocity(), backRight.getVelocity());
@@ -175,6 +186,7 @@ public class Teleop extends LinearOpMode {
     private static class ServoRoutine {
         private final ServoImplEx servo;
         private boolean running = false;
+        private boolean activated = false;
         private boolean wasPressed = false;
         private long startTime;
 
@@ -185,9 +197,13 @@ public class Teleop extends LinearOpMode {
         void update(boolean pressed) {
             if (pressed && !wasPressed && !running) {
                 running = true;
+                activated = true;
                 startTime = System.nanoTime();
             }
             wasPressed = pressed;
+
+            // Send no position before the first press, so the servo does not move on START.
+            if (!activated) return;
 
             double target = SERVO_HOME_DEG;
             if (running) {
