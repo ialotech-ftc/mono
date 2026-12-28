@@ -40,7 +40,7 @@ public class Teleop extends LinearOpMode {
     private static final double INTAKE_POWER = -0.8;
     private static final double STORAGE_POWER = 0.6;
     private static final double OUTTAKE_BUTTON_POWER = 0.3;
-    private static final double OUTTAKE_TRIGGER_POWER = -0.75;
+    private static final double OUTTAKE_TRIGGER_POWER = -0.8;
 
     // 500-2500us = 300 degrees, 0 = center.
     private static final String SERVO_NAME = "EH_servo_floare";
@@ -146,7 +146,13 @@ public class Teleop extends LinearOpMode {
                 }
                 intake.setPower(intakePower * intakeLimiter.update("Intake", intake));
                 storage.setPower(storagePower * storageLimiter.update("Storage", storage));
-                outtake.setPower(outtakePower * outtakeLimiter.update("Outtake", outtake));
+                double outtakeScale = outtakeLimiter.update("Outtake", outtake);
+                // L2 Power cap removed. Daca se intampla cv cu motorul, Dima e vinovat
+                if (gamepad1.left_trigger > TRIGGER_DEADZONE) {
+                    outtakeScale = 1.0;
+                    telemetry.addData("Outtake limit", "OFF (L2) TIDIMTIDIM BRAIN ENGINE KAPUT");
+                }
+                outtake.setPower(outtakePower * outtakeScale);
 
                 servoRoutine.update(gamepad1.circle);
 
